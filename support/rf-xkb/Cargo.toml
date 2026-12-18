@@ -1,0 +1,9 @@
+[package]
+name = "rf-xkb"
+description = "XKB keymap parsing and keysym translation for Wayland keyboards"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]

@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="128" height="128" viewBox="0 0 128 128">
+  <title>Locket</title>
+  <defs>
+    <linearGradient id="paper" x2=".25" y2="1">
+      <stop stop-color="#fff"/>
+      <stop offset=".55" stop-color="#fff9ed"/>
+      <stop offset="1" stop-color="#ffeadf"/>
+    </linearGradient>
+    <linearGradient id="sea" x2="0" y2="1">
+      <stop stop-color="#96fff3"/>
+      <stop offset=".51" stop-color="#339eac"/>
+      <stop offset="1" stop-color="#234272"/>
+    </linearGradient>
+    <linearGradient id="night" x1=".25" y1="0" x2=".75" y2="1">
+      <stop stop-color="#211431"/>
+      <stop offset=".5" stop-color="#4b215c"/>
+      <stop offset="1" stop-color="#984977"/>
+    </linearGradient>
+    <linearGradient id="silk" x2=".1" y2="1">
+      <stop stop-color="#fff1eb"/>
+      <stop offset=".36" stop-color="#ffb4d6"/>
+      <stop offset=".77" stop-color="#ff599b"/>
+      <stop offset="1" stop-color="#c11765"/>
+    </linearGradient>
+    <path id="petal" fill="url(#silk)" d="M0 2C-6-1-16-15-12-26Q-8-36 0-29Q8-36 12-26C16-15 6-1 0 2Z"/>
+    <path id="star" d="M0-9Q1-1 7 0Q1 1 0 9Q-1 1-7 0Q-1-1 0-9"/>
+  </defs>
+  <g transform="translate(-1 0) rotate(-15 56 58)">
+    <rect x="13" y="10" width="86" height="94" rx="6" fill="#cdb9c6" stroke="#211425" stroke-width="3"/>
+    <rect x="13" y="9" width="86" height="92" rx="6" fill="url(#paper)"/>
+    <rect x="20" y="16" width="72" height="74" rx="2" fill="url(#sea)"/>
+    <path d="M20 74L39 49L57 66L92 47V90H20Z" fill="#283265"/>
+    <circle cx="31" cy="28" r="6" fill="#fff8ae"/>
+  </g>
+  <g transform="rotate(9 71 67)">
+    <rect x="25" y="17" width="90" height="102" rx="6" fill="#291631" opacity=".42"/>
+    <rect x="27" y="16" width="90" height="102" rx="6" fill="#d4a5bb" stroke="#28182e" stroke-width="3"/>
+    <rect x="27" y="15" width="90" height="101" rx="6" fill="url(#paper)"/>
+    <rect x="34" y="22" width="76" height="76" rx="2" fill="url(#night)"/>
+    <path d="M34 90L56 79L86 91L110 73V98H34Z" fill="#341c4c" opacity=".6"/>
+    <g fill="#ffe391">
+      <use xlink:href="#star" x="44" y="34"/>
+      <use xlink:href="#star" transform="translate(102 87) scale(.72)"/>
+      <circle cx="43" cy="85" r="1.8"/>
+      <circle cx="101" cy="35" r="1.8"/>
+    </g>
+    <g transform="translate(72 61) rotate(-18)">
+      <use xlink:href="#petal"/>
+      <use xlink:href="#petal" transform="rotate(72)"/>
+      <use xlink:href="#petal" transform="rotate(144)"/>
+      <use xlink:href="#petal" transform="rotate(216)"/>
+      <use xlink:href="#petal" transform="rotate(288)"/>
+      <path fill="#9d1554" d="M0-15Q2-3 14-5Q4 0 9 12Q0 3-9 12Q-4 0-14-5Q-2-3 0-15"/>
+      <circle r="6" fill="#ffbd4d"/>
+      <circle cy="-1" r="5" fill="#ffe988"/>
+      <circle cx="-1.5" cy="-2.5" r="2" fill="#fffde6"/>
+    </g>
+    <path fill="#df306d" d="M72 113C69 111 62 106 66 103Q69 100 72 104Q75 100 78 103C82 106 75 111 72 113Z"/>
+  </g>
+</svg>

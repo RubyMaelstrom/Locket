@@ -1,0 +1,9 @@
+[package]
+name = "rf-font"
+description = "TrueType/OpenType (glyf and CFF) parsing, kerning and anti-aliased rasterization"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]

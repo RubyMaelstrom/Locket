@@ -1,0 +1,9 @@
+[package]
+name = "rf-jpeg"
+description = "Baseline and progressive JPEG decoding with EXIF support"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]

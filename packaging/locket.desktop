@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Locket
+GenericName=Image and Video Viewer
+Comment=Browse images and videos with a scatter of prints in the margins
+TryExec=locket
+Exec=locket %f
+Icon=locket
+StartupWMClass=locket
+Terminal=false
+Categories=Graphics;Viewer;Photography;AudioVideo;Video;Player;
+MimeType=image/jpeg;image/png;image/webp;image/gif;video/mp4;video/x-m4v;video/x-matroska;video/webm;video/quicktime;video/x-msvideo;video/x-ms-wmv;video/x-flv;video/mpeg;video/mp2t;video/3gpp;video/ogg;
+Keywords=Photos;Pictures;Prints;GIF;Video;
+StartupNotify=false
