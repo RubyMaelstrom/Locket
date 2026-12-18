@@ -128,6 +128,48 @@ fn foreground_first_numeric_paging_reverse_and_deletion() {
 }
 
 #[test]
+fn lights_out_defers_the_saved_collection_until_revealed() {
+    let t = Temp::new();
+    let main = t.image("album/main.png", 0xffaabbcc);
+    t.image("side/print.png", 0xff778899);
+    let dirs = t.dirs();
+    let prefs = Prefs {
+        style: Style {
+            mode: Mode::Prism,
+            ..Style::default()
+        },
+        collection: Some(t.0.join("side")),
+    };
+    prefs.write(dirs.prefs.as_deref().unwrap()).unwrap();
+    let mut v = t.viewer(Some(main.clone()), None);
+    settled(&mut v);
+    assert!(v.nav.here.dark);
+    assert_eq!(v.count(), None);
+    assert!(v.hit(20, 20).is_none());
+    let dark = frame(&v);
+    assert_eq!(dark[0], crate::board::DARK);
+    v.dark();
+    settled(&mut v);
+    assert_eq!(v.style().mode, Mode::Prism);
+    assert_eq!(v.count(), Some(1));
+    assert!(v.table.visible().is_some());
+    v.dark();
+    assert_eq!(frame(&v), dark);
+
+    let opts = Options {
+        input: Some(main),
+        mode: Some(Mode::Prints),
+        ..Options::default()
+    };
+    let mut explicit = Viewer::new(&opts, &dirs, v.view, Trace::start()).unwrap();
+    settled(&mut explicit);
+    assert!(!explicit.nav.here.dark);
+    assert_eq!(explicit.style().mode, Mode::Prints);
+    assert!(explicit.table.visible().is_some());
+    assert_eq!(Prefs::read(dirs.prefs.as_deref()), prefs);
+}
+
+#[test]
 fn nested_detours_restore_the_exact_pixels_and_navigation_context() {
     let t = Temp::new();
     let a = t.image("album/10.png", 0xffa33377);
@@ -140,6 +182,7 @@ fn nested_detours_restore_the_exact_pixels_and_navigation_context() {
         );
     }
     let mut v = t.viewer(Some(a), Some(t.0.join("prints")));
+    v.set_style(Mode::Prints);
     settled(&mut v);
     let click = |v: &mut Viewer| {
         let path = v.hit(48, 97).or_else(|| v.hit(342, 115)).unwrap().1;
@@ -226,6 +269,7 @@ fn no_repeated_files_including_hard_links_and_in_place_invalidation() {
     let other = t.image("prints/other.png", 0xff336644);
     fs::hard_link(&main, t.0.join("prints/alias.png")).unwrap();
     let mut v = t.viewer(Some(main), Some(t.0.join("prints")));
+    v.set_style(Mode::Prints);
     settled(&mut v);
     assert_eq!(v.nav.here.deal.visible().len(), 1);
     assert_eq!(v.nav.here.deal.visible()[0].as_ref(), other);
@@ -253,6 +297,7 @@ fn exact_fit_defers_even_the_index_until_a_resize_exposes_prints() {
     let file = t.image("album/first.png", 0xff6a7498);
     t.image("side/print.png", 0xffa56142);
     let mut v = t.viewer(Some(file), Some(t.0.join("side")));
+    v.set_style(Mode::Prints);
     v.resize(Size::new(120, 180));
     settled(&mut v);
     assert_eq!(v.count(), None);
@@ -371,6 +416,7 @@ fn animated_prints_are_still_until_visited() {
     let path = prints.join("visit.gif");
     fs::write(&path, gif(true)).unwrap();
     let mut v = t.viewer(Some(main), Some(prints));
+    v.set_style(Mode::Prints);
     settled(&mut v);
     let board = v.table.visible().unwrap();
     let print = board.plan.images[0].as_ref().unwrap();
@@ -385,24 +431,31 @@ fn animated_prints_are_still_until_visited() {
     assert!(matches!(v.motion(), Motion::Still));
 }
 
-fn make_video(t: &Temp) -> PathBuf {
+fn make_video(t: &Temp, audio: bool) -> PathBuf {
     let clip = t.0.join("2 sample.MP4");
+    let mut encoder = std::process::Command::new("ffmpeg");
+    encoder.args([
+        "-nostdin",
+        "-v",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc2=size=96x64:rate=8:duration=1",
+    ]);
+    if audio {
+        encoder.args([
+            "-f",
+            "lavfi",
+            "-i",
+            "anullsrc=r=48000:cl=stereo:d=1",
+            "-c:a",
+            "aac",
+        ]);
+    }
     assert!(
-        std::process::Command::new("ffmpeg")
-            .args([
-                "-nostdin",
-                "-v",
-                "error",
-                "-f",
-                "lavfi",
-                "-i",
-                "testsrc2=size=96x64:rate=8:duration=1",
-                "-c:v",
-                "mpeg4",
-                "-threads",
-                "1",
-                "-an"
-            ])
+        encoder
+            .args(["-c:v", "mpeg4", "-threads", "1"])
             .arg(&clip)
             .status()
             .unwrap()
@@ -412,10 +465,66 @@ fn make_video(t: &Temp) -> PathBuf {
 }
 
 #[test]
+#[ignore = "requires libmpv.so.2, ffmpeg and ffprobe with MPEG-4 and AAC"]
+fn video_poster_and_timed_audio_playback_share_the_selected_stream() {
+    use crate::video::{
+        self,
+        mpv::{Playback, Update},
+    };
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let t = Temp::new();
+    let clip = make_video(&t, true);
+    let file = crate::media::open(&clip).unwrap();
+    let view = Size::new(64, 48);
+    let poster = video::poster(&file, Some(view), || false).unwrap();
+    let Motion::Video(info) = poster.motion else {
+        panic!("missing video metadata")
+    };
+    assert!(info.audio);
+    // The test build selects mpv's clocked null output, never the desktop device.
+    let mute = AtomicBool::new(false);
+    let mut playback = Playback::start(&file, info, view, 0.25, Trace::start()).unwrap();
+    let mut positions = vec![];
+    let mut saw_audio = false;
+    let mut first = None;
+    let mut last = None;
+    let start = Instant::now();
+    loop {
+        match playback
+            .next(&mute, || start.elapsed() > Duration::from_secs(5))
+            .unwrap()
+        {
+            Update::Frame(frame, pos) => {
+                assert_eq!(frame.size, poster.raster.size);
+                assert!(frame.data.iter().all(|p| *p >> 24 == 255));
+                positions.push(pos);
+                first.get_or_insert_with(|| frame.data.clone());
+                last = Some(frame.data);
+                mute.store(positions.len() == 2, Ordering::Relaxed);
+            }
+            Update::Silent => saw_audio = true,
+            Update::End => break,
+        }
+    }
+    assert!(saw_audio);
+    assert!(positions.len() >= 4, "{positions:?}");
+    assert!(
+        positions[0] >= 0.24 && *positions.last().unwrap() >= 0.75,
+        "{positions:?}"
+    );
+    assert_ne!(first, last);
+    assert!(start.elapsed() >= Duration::from_millis(500));
+    drop(playback);
+    let mut restarted = Playback::start(&file, info, view, 0., Trace::start()).unwrap();
+    assert!(matches!(restarted.next(&mute, ||true),Err(e) if e==crate::media::CANCELLED));
+}
+
+#[test]
 #[ignore = "requires ffmpeg and ffprobe with the testsrc2 filter and MPEG-4 encoder"]
 fn video_poster_seek_resume_end_replay_and_page() {
     let t = Temp::new();
-    let clip = make_video(&t);
+    let clip = make_video(&t, false);
     // A sparse tail puts this valid video over the still-image input limit.
     fs::OpenOptions::new()
         .write(true)
@@ -482,7 +591,7 @@ fn video_poster_seek_resume_end_replay_and_page() {
 #[ignore = "requires ffmpeg and ffprobe with the testsrc2 filter and MPEG-4 encoder"]
 fn video_poster_stays_still_in_proofs_and_loops_only_in_foreground() {
     let t = Temp::new();
-    let clip = make_video(&t);
+    let clip = make_video(&t, false);
     let opts = Options {
         input: Some(clip.clone()),
         render: Some(t.0.join("proof.png")),

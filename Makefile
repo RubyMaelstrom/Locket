@@ -31,6 +31,10 @@ install: all
 	if [ -z "$(DESTDIR)" ] && command -v gtk-update-icon-cache >/dev/null; then \
 		gtk-update-icon-cache --force --ignore-theme-index "$(HICOLOR)"; \
 	fi
+	# Generic xdg-open treats quotes as part of the command name. Keep
+	# quoting only for installation paths that may need it.
 	sed -e 's|^TryExec=.*|TryExec=$(PREFIX)/bin/locket|' \
-	    -e 's|^Exec=.*|Exec="$(PREFIX)/bin/locket" %f|' packaging/locket.desktop > "$(CARGO_TARGET_DIR)/locket.desktop"
+	    -e 's|^Exec=.*|Exec="$(PREFIX)/bin/locket" %f|' \
+	    -e 's|^Exec="\([[:alnum:]_./+-]*\)" |Exec=\1 |' \
+	    packaging/locket.desktop > "$(CARGO_TARGET_DIR)/locket.desktop"
 	install -Dm644 "$(CARGO_TARGET_DIR)/locket.desktop" "$(DESTDIR)$(PREFIX)/share/applications/locket.desktop"

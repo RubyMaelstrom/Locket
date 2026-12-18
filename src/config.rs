@@ -223,7 +223,7 @@ Usage   locket [OPTIONS] [FILE | DIRECTORY]
   --collection DIR       Surrounds for this session only
   --set-collection DIR   Remember a default collection and open the viewer
   --no-collection        Ignore the default collection for this session
-  --mode STYLE           prints (default), mosaic, prism
+  --mode STYLE           Start with prints, mosaic or prism (default: Lights Out)
   --brightness N         Surround brightness, 15–100
   --density N            Sparse to crowded, 0–100
   --seed N               Reproduce a deal
@@ -239,7 +239,7 @@ Usage   locket [OPTIONS] [FILE | DIRECTORY]
 ← → / wheel    Browse siblings          Esc    Back from a print or menu
 O / B / C      Open / browse / collection      1 2 3    Surround style
 K    Play / pause     J / L    Seek −5 / +5 seconds     M    Mute     Shift+L    Loop video
-S    Shuffle       F    Fullscreen       Space    Lights out       Q    Quit";
+S    Shuffle       F    Fullscreen       Space    Toggle Lights Out       Q    Quit";
 
 impl Options {
     pub fn parse(args: impl Iterator<Item = OsString>) -> Result<Option<Self>, String> {

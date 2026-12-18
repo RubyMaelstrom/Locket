@@ -9,6 +9,6 @@ Icon=locket
 StartupWMClass=locket
 Terminal=false
 Categories=Graphics;Viewer;Photography;AudioVideo;Video;Player;
-MimeType=image/jpeg;image/png;image/webp;image/gif;video/mp4;video/x-m4v;video/x-matroska;video/webm;video/quicktime;video/x-msvideo;video/x-ms-wmv;video/x-flv;video/mpeg;video/mp2t;video/3gpp;video/ogg;
+MimeType=image/jpeg;image/jpg;image/pjpeg;image/png;image/x-png;image/webp;image/gif;video/mp4;video/x-m4v;video/matroska;video/x-matroska;video/webm;video/quicktime;video/vnd.avi;video/x-msvideo;video/x-ms-wmv;video/x-flv;video/mpeg;video/mp2t;video/3gpp;video/ogg;video/x-theora+ogg;
 Keywords=Photos;Pictures;Prints;GIF;Video;
 StartupNotify=false

@@ -72,9 +72,6 @@ impl Viewer {
         }
         let mut prefs = Prefs::read(dirs.prefs.as_deref());
         let mut style = prefs.style;
-        if let Some(v) = opts.mode {
-            style.mode = v;
-        }
         if let Some(v) = opts.light {
             style.light = v;
         }
@@ -95,7 +92,7 @@ impl Viewer {
             "event=start seed={seed} size={}x{}",
             view.w, view.h
         ));
-        let mut nav = Navigation::new(seed, style);
+        let mut nav = Navigation::new(seed, style, opts.mode);
         let from_collection = direct.is_none() && collection.is_some();
         let input = direct.or_else(|| collection.clone());
         if let Some(path) = &input {
@@ -108,7 +105,7 @@ impl Viewer {
             nav,
             shown: None,
             view,
-            player: Player::new(work.wake.clone())?,
+            player: Player::new(work.wake.clone(), trace)?,
             work,
             table: Surround::default(),
             collection,
@@ -208,7 +205,7 @@ impl Viewer {
             let replay = self.player.ended;
             self.player.control(&p.path, &p.image, self.view, action);
             if replay && self.player.playing {
-                // The poster is already the first frame, even while FFmpeg starts.
+                // The poster is already the first frame while playback restarts.
                 p.frame = None;
             }
             self.redraw = true;
@@ -334,8 +331,8 @@ impl Viewer {
                 if !self.nav.here.dark && rect.room_for_prints(self.view) {
                     self.scan();
                 } else {
-                    // A perfect fit should not wake up a large collection
-                    // on another disk. Revisit this on page or resize.
+                    // Defer the collection until the user shows the
+                    // surrounds and the window has room for them.
                     self.index.complete = true;
                 }
             }

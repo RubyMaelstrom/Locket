@@ -15,8 +15,9 @@ executable or sibling checkout is required to build Locket.
   Compose file loader. The generated keysym data has an accompanying
   [notice](rf-xkb/NOTICE).
 
-The FFmpeg integration in `src/video.rs` and `src/work/playback.rs` follows
-RubyFile's inline video preview. Video tools are optional at runtime.
+The FFmpeg poster and silent playback paths follow RubyFile's inline
+video preview. For playback with sound, `src/video/mpv.rs` loads the
+system mpv library at runtime and uses its audio clock to pace frames.
 
 The trimmed Wayland client in `src/wayland` and Linux bindings in `src/sys.rs`
 also derive from that revision. Locket adds fullscreen, presentation feedback,

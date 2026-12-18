@@ -1,5 +1,6 @@
-//! Local video, following RubyFile's ffprobe / raw ffmpeg / ffplay approach.
+//! Local video metadata, posters and silent FFmpeg playback.
 //! All subprocesses and pipe reads belong to workers.
+pub mod mpv;
 use crate::{
     files,
     geometry::Size,
@@ -16,6 +17,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+const FORMATS: &str = "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,asf,flv,mpeg,mpegts,mpegvideo,ogg";
 const MAX_FPS: f64 = 30.;
 
 /// A named file may have no extension. Recognize common containers without
@@ -51,7 +53,7 @@ pub struct Info {
     pub duration: f64,
     pub audio: bool,
     pub fps: f64,
-    start: f64,
+    video_track: usize,
     stream: u32,
 }
 
@@ -68,18 +70,17 @@ fn parse(text: &str) -> Result<Info, String> {
             .unwrap_or(0.)
     };
     let format = text.split_once("[FORMAT]").map_or("", |(_, f)| f);
-    let mut streams = text
+    let streams = text
         .split("[STREAM]")
         .skip(1)
         .filter_map(|s| s.split_once("[/STREAM]").map(|(s, _)| s));
     let audio = streams
         .clone()
         .any(|s| field(s, "codec_type") == Some("audio"));
-    let video = streams
-        .find(|s| {
-            field(s, "codec_type") == Some("video")
-                && field(s, "DISPOSITION:attached_pic") != Some("1")
-        })
+    let (track, video) = streams
+        .filter(|s| field(s, "codec_type") == Some("video"))
+        .enumerate()
+        .find(|(_, s)| field(s, "DISPOSITION:attached_pic") != Some("1"))
         .ok_or("No playable video stream")?;
     let number = |key| {
         field(video, key)
@@ -121,7 +122,7 @@ fn parse(text: &str) -> Result<Info, String> {
         fps,
         size: Size::new(w, h),
         duration: duration.max(0.),
-        start: seconds(format, "start_time"),
+        video_track: track + 1,
         audio,
         stream: number("index")?,
     })
@@ -134,13 +135,13 @@ fn input(cmd: &mut Command) -> &mut Command {
         "-protocol_whitelist",
         "file",
         "-format_whitelist",
-        "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,asf,flv,mpeg,mpegts,mpegvideo,ogg",
+        FORMATS,
         "-i",
         "/proc/self/fd/0",
     ])
 }
 
-pub struct Process(Child);
+struct Process(Child);
 impl Drop for Process {
     fn drop(&mut self) {
         let _ = self.0.kill();
@@ -148,13 +149,9 @@ impl Drop for Process {
     }
 }
 impl Process {
-    pub fn failed(&mut self) -> bool {
-        matches!(self.0.try_wait(), Ok(Some(status)) if !status.success())
-    }
-
-    fn start(cmd: &mut Command, file: &File, pipe: bool) -> Result<Self, String> {
+    fn start(cmd: &mut Command, file: &File) -> Result<Self, String> {
         cmd.stdin(file.try_clone().map_err(|e| e.to_string())?)
-            .stdout(if pipe { Stdio::piped() } else { Stdio::null() })
+            .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
             .map(Self)
@@ -201,15 +198,33 @@ impl Process {
 fn probe(file: &File, stale: &impl Fn() -> bool) -> Result<Info, String> {
     let mut cmd = Command::new("ffprobe");
     cmd.args(["-v", "error", "-show_entries",
-        "format=duration,start_time:stream=index,codec_type,width,height,sample_aspect_ratio,avg_frame_rate,duration:stream_disposition=attached_pic:stream_tags=rotate:stream_side_data=rotation",
+        "format=duration:stream=index,codec_type,width,height,sample_aspect_ratio,avg_frame_rate,duration:stream_disposition=attached_pic:stream_tags=rotate:stream_side_data=rotation",
         "-of", "default"]);
-    let mut child = Process::start(input(&mut cmd), file, true)?;
+    let mut child = Process::start(input(&mut cmd), file)?;
     let mut buf = vec![0; 128 << 10];
     let n = child.read(&mut buf, stale)?;
     if n == buf.len() {
         return Err("Too many video streams".into());
     }
     parse(&String::from_utf8_lossy(&buf[..n]))
+}
+
+impl Info {
+    fn output_size(self, view: Option<Size>) -> Size {
+        let mut size = view
+            .unwrap_or(Size::new(THUMB, THUMB))
+            .fit(self.size)
+            .size();
+        if size.w > self.size.w || size.h > self.size.h {
+            size = self.size;
+        }
+        // Keep raw pipe traffic and the working set bounded on large displays.
+        if size.pixels() > 3840 * 2160 {
+            let k = (3840. * 2160. / size.pixels() as f64).sqrt();
+            size = Size::new((size.w as f64 * k) as u32, (size.h as f64 * k) as u32);
+        }
+        size
+    }
 }
 
 pub struct Decoder {
@@ -225,18 +240,7 @@ impl Decoder {
         at: f64,
         single: bool,
     ) -> Result<Self, String> {
-        let mut size = view
-            .unwrap_or(Size::new(THUMB, THUMB))
-            .fit(info.size)
-            .size();
-        if size.w > info.size.w || size.h > info.size.h {
-            size = info.size;
-        }
-        // Keep raw pipe traffic and the working set bounded on large displays.
-        if size.pixels() > 3840 * 2160 {
-            let k = (3840. * 2160. / size.pixels() as f64).sqrt();
-            size = Size::new((size.w as f64 * k) as u32, (size.h as f64 * k) as u32);
-        }
+        let size = info.output_size(view);
         let mut cmd = Command::new("ffmpeg");
         cmd.args([
             "-v",
@@ -247,6 +251,11 @@ impl Decoder {
             "-filter_threads",
             "1",
         ]);
+        // Let FFmpeg pick a supported device or fall back to software.
+        // Avoid device setup for still posters, thumbnails and paused seeks.
+        if !single {
+            cmd.args(["-hwaccel", "auto"]);
+        }
         if at > 0. {
             cmd.args(["-ss", &format!("{at:.6}")]);
         }
@@ -261,7 +270,7 @@ impl Decoder {
             "-vf", &filter, "-threads", "1", "-f", "rawvideo", "-pix_fmt", "rgba", "-",
         ]);
         Ok(Self {
-            child: Process::start(&mut cmd, file, true)?,
+            child: Process::start(&mut cmd, file)?,
             image: RgbaImage::new(size.w, size.h).map_err(|e| e.to_string())?,
         })
     }
@@ -296,22 +305,6 @@ pub fn poster(
         poster.motion = Motion::Video(info);
     }
     Ok(poster)
-}
-
-pub fn audio(file: &File, info: Info, at: f64) -> Result<Process, String> {
-    let mut cmd = Command::new("ffplay");
-    cmd.args(["-nodisp", "-autoexit", "-vn", "-sn", "-loglevel", "quiet"]);
-    // ffplay seeks to a preceding keyframe. Trim the leading audio samples
-    // as well, especially when resuming a clip with long GOPs.
-    if at > 0. {
-        cmd.args([
-            "-ss",
-            &format!("{at:.6}"),
-            "-af",
-            &format!("atrim=start={:.6}", at + info.start),
-        ]);
-    }
-    Process::start(input(&mut cmd), file, false)
 }
 
 #[cfg(test)]
@@ -349,6 +342,7 @@ duration=90.5
         )
         .unwrap();
         assert_eq!(info.stream, 2);
+        assert_eq!(info.video_track, 2);
         assert_eq!(info.size, Size::new(576, 768));
         assert!(info.audio);
         assert_eq!(info.fps, 25.);

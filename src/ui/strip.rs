@@ -86,7 +86,7 @@ impl Hud {
         let styles = btn(x, if narrow { 38. } else { 121. });
         self.button(c, styles, A::Style, self.menu == Some(Panel::Style), tool);
         let (icon, style_name) = if v.nav.here.dark {
-            (Icon::Moon, "Lights out")
+            (Icon::Moon, "Lights Out")
         } else {
             (v.style().mode.into(), v.style().mode.name())
         };
@@ -292,7 +292,7 @@ impl Hud {
                 y,
                 A::Dark,
                 Icon::Moon,
-                "Lights out",
+                "Lights Out",
                 "Space",
                 v.nav.here.dark,
             );

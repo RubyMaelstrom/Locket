@@ -9,13 +9,15 @@ use crate::{
     navigation::Bookmark,
     pixels::Raster,
     sys::EventFd,
-    video,
+    trace::Trace,
+    video::{self, mpv},
 };
 use std::{
     io,
     os::unix::fs::MetadataExt,
     sync::{
         Arc,
+        atomic::{AtomicBool, Ordering},
         mpsc::{self, Receiver, SyncSender},
     },
     thread::{self, JoinHandle},
@@ -34,7 +36,7 @@ enum Output {
     Frame(Raster, f64),
     End,
     Error(String),
-    Silent,
+    Silent(String),
 }
 
 struct Request {
@@ -44,7 +46,7 @@ struct Request {
     view: Size,
     at: f64,
     play: bool,
-    muted: bool,
+    mute: Option<Arc<AtomicBool>>,
     tx: SyncSender<Output>,
 }
 
@@ -56,12 +58,13 @@ pub struct Player {
     pub ended: bool,
     id: u64,
     jobs: Arc<Slot<Request>>,
+    live_mute: Option<Arc<AtomicBool>>,
     thread: Option<JoinHandle<()>>,
     rx: Option<Receiver<Output>>,
 }
 
 impl Player {
-    pub fn new(wake: Arc<EventFd>) -> io::Result<Self> {
+    pub fn new(wake: Arc<EventFd>, trace: Trace) -> io::Result<Self> {
         let jobs = Slot::<Request>::new();
         let queue = jobs.clone();
         let thread = thread::Builder::new()
@@ -72,6 +75,7 @@ impl Player {
                         jobs: &queue,
                         wake: &wake,
                         job: &job,
+                        trace,
                     };
                     let result = match &job.poster.motion {
                         Motion::Gif(data) => session.gif(data),
@@ -93,6 +97,7 @@ impl Player {
             ended: false,
             id: 0,
             jobs,
+            live_mute: None,
             thread: Some(thread),
             rx: None,
         })
@@ -101,6 +106,7 @@ impl Player {
     fn stop(&mut self) {
         self.id += 1;
         self.rx = None;
+        self.live_mute = None;
         self.jobs.put(self.id, None);
         self.playing = false;
     }
@@ -156,6 +162,11 @@ impl Player {
             }
             (Motion::Video(info), Control::Mute) if info.audio => {
                 self.muted = !self.muted;
+                // Keep the audio clock running while changing volume.
+                if let Some(mute) = &self.live_mute {
+                    mute.store(self.muted, Ordering::Relaxed);
+                    return;
+                }
                 if !play {
                     return;
                 }
@@ -167,6 +178,9 @@ impl Player {
         self.ended = ended;
         let (tx, rx) = mpsc::sync_channel(1);
         self.rx = Some(rx);
+        self.live_mute =
+            (play && !self.muted && matches!(&poster.motion, Motion::Video(info) if info.audio))
+                .then(|| Arc::new(AtomicBool::new(false)));
         self.jobs.put(
             self.id,
             Some(Request {
@@ -176,7 +190,7 @@ impl Player {
                 view,
                 at: self.position,
                 play,
-                muted: self.muted,
+                mute: self.live_mute.clone(),
                 tx,
             }),
         );
@@ -193,16 +207,19 @@ impl Player {
                     self.position = at;
                 }
                 Output::End => {
+                    self.live_mute = None;
                     self.playing = false;
                     self.ended = true;
                 }
                 Output::Error(e) => {
+                    self.live_mute = None;
                     self.playing = false;
                     *message = Some(e);
                 }
-                Output::Silent => {
+                Output::Silent(reason) => {
+                    self.live_mute = None;
                     self.muted = true;
-                    *message = Some("Sound unavailable · check ffplay and the audio device".into());
+                    *message = Some(reason);
                 }
             }
         }
@@ -224,6 +241,7 @@ struct Session<'a> {
     jobs: &'a Slot<Request>,
     wake: &'a EventFd,
     job: &'a Request,
+    trace: Trace,
 }
 
 impl Session<'_> {
@@ -295,25 +313,48 @@ impl Session<'_> {
         if (meta.dev(), meta.ino()) != job.poster.identity {
             return Err("Video changed · press R to reload".into());
         }
+        if let Some(mute) = &job.mute {
+            let mut sent = false;
+            let result = mpv::Playback::start(&file, info, job.view, job.at, self.trace).and_then(
+                |mut playback| loop {
+                    match playback.next(mute, || !self.live())? {
+                        mpv::Update::Frame(frame, at) => {
+                            if !self.send(Output::Frame(frame, at)) {
+                                return Ok(());
+                            }
+                            sent = true;
+                        }
+                        mpv::Update::Silent => {
+                            self.send(Output::Silent("Audio device unavailable".into()));
+                        }
+                        mpv::Update::End if sent => return Ok(()),
+                        mpv::Update::End => return Err("No video frames from libmpv".into()),
+                    }
+                },
+            );
+            match result {
+                Err(reason) if self.live() && !sent => {
+                    self.trace
+                        .event(format_args!("event=video_fallback reason={reason:?}"));
+                    self.send(Output::Silent(format!("Playing silently · {reason}")));
+                }
+                other => return other,
+            }
+        }
+
+        // No audio clock exists for silent playback or a single paused seek.
         let mut decoder = video::Decoder::new(&file, info, Some(job.view), job.at, !job.play)?;
-        let mut audio = None;
         let mut start = Instant::now();
         let mut index = 0u64;
         let mut last = start;
         while decoder.next(&|| !self.live())? {
             if index == 0 {
-                if job.play && info.audio && !job.muted {
-                    audio = video::audio(&file, info, job.at).ok();
-                    if audio.is_none() {
-                        self.send(Output::Silent);
-                    }
-                }
                 start = Instant::now();
             }
             let elapsed = index as f64 / info.fps;
             let due = start + Duration::from_secs_f64(elapsed);
             index += 1;
-            // Catch up to sound after a slow decode or a compositor stall.
+            // Catch up after a slow decode or a compositor stall.
             if due.elapsed() > Duration::from_secs_f64(1. / info.fps)
                 && last.elapsed() < Duration::from_millis(100)
             {
@@ -324,10 +365,6 @@ impl Session<'_> {
                 return Ok(());
             }
             last = Instant::now();
-            if audio.as_mut().is_some_and(|a| a.failed()) {
-                audio = None;
-                self.send(Output::Silent);
-            }
         }
         if index == 0 {
             return Err("Cannot decode video at this position".into());

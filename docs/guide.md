@@ -17,20 +17,23 @@ on a finished video to replay it. To repeat continuously, click the loop
 button beside the timeline or press **Shift+L**. Looping is off by default.
 Your choice applies to videos in the current window. Animated GIFs always loop.
 
-Video requires `ffprobe` and `ffmpeg` on PATH. Sound uses `ffplay`.
-Images and GIFs work without any of these tools.
+Video requires `ffprobe` and `ffmpeg` on PATH. For sound, install the
+mpv playback library (`libmpv.so.2`). Locket loads it on demand. If the
+library or audio output is unavailable, Locket shows a notice and plays
+silently. Images and GIFs work without these dependencies.
 
-**Press C to choose the collection** and click **Use for prints**. Locket
-remembers that folder. The file you opened and the files you page through
-stay in their own directory. With no collection, the margins are quiet.
+Locket starts in **Lights Out** with dark margins. **Press C to choose a
+collection** and click **Use for prints**. Press **Space** to reveal the
+surrounds or hide them again. Locket remembers the folder and the last
+style you chose. The files you page through stay in their own directory.
 With an exact fit, even the accent disappears.
 
 ~~~sh
 # Remember a collection, and view a different folder.
 ./target/release/locket --set-collection "$HOME/Pictures" /path/to/album
 
-# Use a temporary collection and a repeatable deal.
-./target/release/locket --collection /path/to/prints --seed 731 /path/to/photo.png
+# Show Prints immediately with a temporary collection and a repeatable deal.
+./target/release/locket --mode prints --collection /path/to/prints --seed 731 /path/to/photo.png
 
 # Open the configured collection or bring up the local picker.
 ./target/release/locket
@@ -63,7 +66,7 @@ They fade out by themselves when you move away.
 | Open file / browse folder / choose collection | O / B / C |
 | Mosaic / Prints / Prism | 1 / 2 / 3 |
 | Shuffle the pile and recheck the collection | S |
-| Dark surround / restore it | Space |
+| Toggle Lights Out | Space |
 | Dim / brighten | [ / ] |
 | Fewer / more prints | − / + |
 | Fullscreen | F, F11 or double-click the picture |
@@ -92,7 +95,8 @@ The folder is an absolute path, with percent escapes for literal percent
 signs and non-printable or non-ASCII bytes. The flower menu and sliders
 write these settings automatically. `--collection`, `--no-collection`,
 `--mode`, `--density` and `--brightness` are temporary launch overrides.
-Lights out is temporary too.
+Each new window starts in Lights Out unless you pass `--mode prints`,
+`--mode mosaic` or `--mode prism`.
 
 The rebuildable index and small image previews live under
 **$XDG_CACHE_HOME/locket/**, usually **~/.cache/locket/**. They contain local
@@ -100,7 +104,9 @@ filenames and image data. Locket creates private directories and files,
 uses atomic replacement and leaves the originals untouched. You can remove its
 cache with Locket closed. `--no-cache` skips the persistent cache. `--trace`
 is opt-in and includes filenames, seeds, decode timings and Wayland
-presentation feedback when the compositor supplies it.
+presentation feedback when the compositor supplies it. For videos with
+sound, it also reports the audio output, hardware decoder and libmpv's
+estimate of audio/video sync error in milliseconds.
 
 ## File manager integration
 
@@ -128,7 +134,7 @@ the binary. Building and installing need no SVG renderer.
 | Cargo | Four in-tree RubyFile support crates. No registry or Git dependencies, build scripts or network downloads |
 | Link | The system `libwebpdecoder`, normal Linux C runtime, math library and compiler unwinder |
 | Display | 64-bit Linux, Wayland with xdg-shell and shared memory, and a readable system TrueType or OpenType font for labels |
-| Video only | `ffprobe` for metadata, `ffmpeg` for posters and playback, and optional `ffplay` for sound. The tools read a local file through `/proc/self/fd/0` |
+| Video only | `ffprobe` for metadata, `ffmpeg` for posters, paused seeks and silent playback, and `libmpv.so.2` at runtime for synchronized sound and picture. These read local files through `/proc/self/fd/` |
 | Optional | A fontconfig `fc-match` fallback when the common font paths are absent. `LOCKET_FONT` can point to a preferred font file. Make and `install` are needed only for the optional installation target |
 
 This checkout includes the needed [RubyFile sources](../support/README.md). It
@@ -136,7 +142,7 @@ builds independently of RubyFile and TRust. If your distribution only ships
 the combined `libwebp` development library, use
 `cargo build --release --locked --offline --features webp-full` or add
 `CARGO_FLAGS=--features=webp-full` to Make. There is no browser, UI toolkit,
-X11 backend or GPU runtime in the viewer.
+X11 backend or required GPU runtime in the viewer.
 
 ### Supported media
 
@@ -147,12 +153,17 @@ Images, including GIFs, have a 96 MiB encoded size limit.
 
 The picker, folder navigation and collections also recognize MP4, M4V,
 MKV, WebM, MOV, QT, AVI, WMV, FLV, MPG, MPEG, M2V, TS, MTS, M2TS, 3GP
-and OGV. Video codec support depends on the local FFmpeg build. Locket
-streams video at up to 30 fps with a maximum of 3840 × 2160 pixels per
-decoded frame. Playback uses a constant frame rate and a separate audio
-process, so synchronization can vary. The timeline appears when the
-duration is known. Only the foreground plays. Prints and `--render` use
-the first frame of a GIF or video.
+and OGV. Codec support depends on the local FFmpeg and mpv builds.
+For videos with sound, one embedded mpv player schedules frames against
+the audio output clock. It runs inside Locket's window with its own
+settings, independent of your mpv configuration. Muting during playback
+keeps the clock running.
+
+Playback uses hardware decoding when available and can fall back to
+software. Locket limits the video surface to the pixel count of a
+3840 × 2160 frame. The silent FFmpeg path runs at up to 30 fps. The
+timeline appears when the duration is known. Only the foreground plays.
+Prints and `--render` use the first frame of a GIF or video.
 
 Locket displays decoded 8-bit channels without ICC conversion or HDR tone
 mapping. Wide-gamut images may differ from a colour-managed editor.
@@ -162,13 +173,13 @@ Font coverage depends on the system fonts. The small text renderer does not impl
 
 ~~~sh
 cargo test --release --workspace --locked --offline
-# Run the generated MPEG-4 playback tests with FFmpeg installed.
+# Run the generated playback tests with FFmpeg and libmpv installed.
 cargo test --release --locked --offline video_poster -- --ignored
 cargo clippy --workspace --all-targets --all-features --locked --offline -- -D warnings
 cargo fmt --all -- --check
 
 # Use the actual compositor code without a display. Choose a new output path.
-./target/release/locket --seed 731 --size 1600x900 --collection /path/to/prints \
+./target/release/locket --mode prints --seed 731 --size 1600x900 --collection /path/to/prints \
     --render /tmp/locket-proof.png /path/to/photo.jpg
 ~~~
 

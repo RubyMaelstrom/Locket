@@ -1,7 +1,7 @@
 //! A detour is a snapshot of the file list, its cursor and the physical deal.
 //! Images stay in bounded caches, never on the history stack.
 use crate::{
-    config::Style,
+    config::{Mode, Style},
     files::{Photo, Photos, mix},
 };
 use std::{collections::VecDeque, path::Path, sync::Arc};
@@ -195,13 +195,18 @@ pub struct Navigation {
     pub history: VecDeque<Context>,
 }
 impl Navigation {
-    pub fn new(seed: u64, style: Style) -> Self {
+    pub fn new(seed: u64, mut style: Style, launch_mode: Option<Mode>) -> Self {
+        // A saved style is what Space reveals. Only an explicit --mode
+        // should show the collection when the window first opens.
+        if let Some(mode) = launch_mode {
+            style.mode = mode;
+        }
         Self {
             here: Context {
                 book: Book::default(),
                 deal: Deal::new(seed, &[], None),
                 style,
-                dark: false,
+                dark: launch_mode.is_none(),
             },
             history: VecDeque::new(),
         }
@@ -302,7 +307,7 @@ mod tests {
     #[test]
     fn return_twice_preserves_book_deal_and_presentation() {
         let list = photos(70);
-        let mut nav = Navigation::new(73, Style::default());
+        let mut nav = Navigation::new(73, Style::default(), Some(Mode::Prints));
         nav.here.book = Book::at(list.clone(), 12, 9);
         nav.redeal(&list, false);
         let original = nav.here.clone();

@@ -560,8 +560,6 @@ impl Desktop {
             self.hud.close();
         } else if self.v.back() {
             self.hud.wake();
-        } else if self.v.nav.here.dark {
-            self.v.dark();
         } else if self.window.fullscreen {
             self.window.set_fullscreen(false);
         } else if self.v.error.is_some() && self.v.shown.is_some() {
